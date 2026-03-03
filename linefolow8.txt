@@ -1,0 +1,179 @@
+#include <Arduino.h>
+// ===== MOTOR PINS =====
+#define L1 5
+#define L2 3
+#define R1 9
+#define R2 6
+float lastpos;
+unsigned long timer,T;
+// ===== CAL BUTTON =====
+
+// ===== SENSOR CONFIG =====
+#define NUM_SENSORS 8
+const int sensorPins[NUM_SENSORS] = {A0,A1,A2,A3,A4,A5,A6,A7};
+int sensorMin[NUM_SENSORS];
+int sensorMax[NUM_SENSORS];
+int sensorMid[NUM_SENSORS];
+int sensorNorm[NUM_SENSORS];
+bool color = 1;
+// ===== PID =====
+float pos;
+float error = 0;
+float lastError = 0;
+float integral = 0;
+
+int maxSpeed = 255;
+
+// ------------------------------------------------
+
+
+
+// ------------------------------------------------
+// REAL CALIBRATION
+// Move robot manually over line/surface
+// Press button to finish
+// ------------------------------------------------
+void calibrateSensors() {
+
+  for (int i = 0; i < NUM_SENSORS; i++) {
+    sensorMin[i] = 1023;
+    sensorMax[i] = 0;
+  }
+
+  for (int i = 0; i < 500; i++) {
+
+    for (int i = 0; i < NUM_SENSORS; i++) {
+
+      int val = analogRead(sensorPins[i]);
+
+      if (val < sensorMin[i]) sensorMin[i] = val;
+      if (val > sensorMax[i]) sensorMax[i] = val;
+      sensorMid[i] = (sensorMax[i]+sensorMin[i])*0.5;
+    }
+    delay(10);
+  }
+  
+}
+
+// ------------------------------------------------
+// READ LINE POSITION
+// ------------------------------------------------
+float readLine() {
+  long sum = 0;
+  
+  for (int i = 0; i < NUM_SENSORS; i++) {
+    sensorNorm[i] = analogRead(sensorPins[i]);
+    sensorNorm[i] = constrain(sensorNorm[i]-sensorMid[i], 0, 1);
+    sum += sensorNorm[i];
+  }
+  
+  if (sensorNorm[0]==1 && sensorNorm[7]==1 && sensorNorm[1]==1 && sensorNorm[6]==1)color=1;
+  else if (sensorNorm[0]==0 && sensorNorm[7]==0)color=0;
+  if (color == 1)sum-=8;
+  /*Serial.print(color);
+  Serial.print("   ");*/
+
+  if (sum != 0){
+    pos= (sensorNorm[0]*4+sensorNorm[1]*3+sensorNorm[2]*2+sensorNorm[3]*1+sensorNorm[4]*-1+sensorNorm[5]*-2+sensorNorm[6]*-3+sensorNorm[7]*-4);
+    pos/=sum;
+  }
+  else if (pos!=0) {pos=(abs(pos)/pos)*5;}
+  else if (lastpos<0) {pos=-5;}
+  else if (lastpos>0) {pos=5;}
+  lastpos = pos;
+  return pos;
+}
+
+// ------------------------------------------------
+// MOTOR CONTROL
+// ------------------------------------------------
+void setMotor(int left, int right) {
+  /*if (left>0)left+=10;
+  else if (left<0)left-=10;
+  if (right>0)right+=10;
+  else if (right<0)right-=10;*/
+  if (left >= 0) {
+    analogWrite(L1, left);
+    analogWrite(L2, 0);
+  } else {
+    analogWrite(L1, 0);
+    analogWrite(L2, -left);
+  }
+
+  if (right >= 0) {
+    analogWrite(R1, right);
+    analogWrite(R2, 0);
+  } else {
+    analogWrite(R1, 0);
+    analogWrite(R2, -right);
+  }
+}
+
+// ------------------------------------------------
+// MAIN LOOP
+// ------------------------------------------------
+void setup() {
+  Serial.begin(115200);
+  pinMode(L1, OUTPUT);
+  pinMode(L2, OUTPUT);
+  pinMode(R1, OUTPUT);
+  pinMode(R2, OUTPUT);
+  Serial.println("calibrating");
+  calibrateSensors();
+}
+void loop() {
+  T=micros()-timer;//END
+  timer=micros();//START
+
+  lastError = error;
+  error = readLine();
+
+  integral += error;
+  float derivative = (error - lastError)/(T*0.000001);
+  float correction;
+  float Kp = 55;
+  float Ki = 0.02;
+  float Kd = 1.1;
+  int baseSpeed = 255;
+  correction =Kp * error +Ki * integral +Kd * derivative;
+  int leftSpeed;
+  int rightSpeed;
+  if(abs(error)>=4){
+    correction =Kp * error*2;
+    baseSpeed=150;
+  }
+  if(abs(error)>=4 && error > 0){
+    leftSpeed = baseSpeed + correction;
+    rightSpeed = -leftSpeed;
+  }
+  else if(abs(error)>=4){
+    rightSpeed = baseSpeed - correction;
+    leftSpeed = -rightSpeed;
+  
+  }
+  else {
+  leftSpeed = baseSpeed + correction;
+  rightSpeed = baseSpeed - correction;
+  }
+  setMotor(leftSpeed, rightSpeed);
+  //setMotor(0, 0);
+  /*Serial.print(sensorNorm[7]);
+  Serial.print(sensorNorm[6]);
+  Serial.print(sensorNorm[5]);
+  Serial.print(sensorNorm[4]);
+  Serial.print(sensorNorm[3]);
+  Serial.print(sensorNorm[2]);
+  Serial.print(sensorNorm[1]);
+  Serial.print(sensorNorm[0]);
+  Serial.print(" ");
+  Serial.println(pos);
+  Serial.print(" ");
+  Serial.print(error);
+  Serial.print(" //////////// ");
+  Serial.print(leftSpeed);
+  Serial.print("  ");
+  Serial.print(rightSpeed);
+  Serial.print(" //////////// ");
+  Serial.println(T);*/
+  
+}
